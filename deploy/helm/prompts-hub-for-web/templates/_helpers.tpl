@@ -1,6 +1,11 @@
 {{- define "hub.name" -}}
 {{- printf "%s-%s" .Release.Name "prompts-hub-for-web" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
+{{- define "hub.labels" -}}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
+{{- end -}}
 {{- define "hub.serviceAccount" -}}
 {{- if .Values.serviceAccount.name }}{{ .Values.serviceAccount.name }}{{ else }}{{ include "hub.name" . }}{{ end -}}
 {{- end -}}
@@ -11,6 +16,15 @@
 {{- $reserved := list "DATABASE_URL" "BETTER_AUTH_SECRET" "BETTER_AUTH_URL" "HUB_MODE" "HUB_STORAGE" "HUB_STORAGE_ROOT" "HUB_S3_BUCKET" "HUB_S3_REGION" "HUB_S3_ENDPOINT" "HUB_S3_FORCE_PATH_STYLE" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN" "HUB_ASSISTANT_ENABLED" "HUB_GITHUB_IMPORT_ENABLED" "OPENAI_API_KEY" "HUB_AI_MODEL" "HUB_GITHUB_TOKEN" "HUB_MAX_PACKAGE_BYTES" "HUB_MAX_TOKEN_TTL_SECONDS" "HUB_DATABASE_AUTH" "HUB_DATABASE_CA_FILE" "AWS_REGION" "HUB_VECTOR_PROVIDER" "HUB_EMBEDDING_PROVIDER" "HUB_EMBEDDING_MODEL" "HUB_EMBEDDING_DIMENSIONS" "HUB_EMBEDDING_BASE_URL" "HUB_LANCEDB_PATH" -}}
 {{- $names := dict -}}
 {{- range .Values.extraEnv }}{{- if or (has .name $reserved) (hasKey $names .name) }}{{ fail (printf "extraEnv duplicates variable %s" .name) }}{{ end }}{{- $_ := set $names .name true }}{{- end }}
+{{- $mongo := .Values.search.mongodb -}}
+{{- if and .Values.search.enabled (eq .Values.search.provider "mongodb") (not $mongo.uriSecret.name) (not (and (hasKey $names "HUB_MONGODB_URI") (hasKey $names "HUB_MONGODB_DATABASE"))) }}{{ fail "MongoDB requires search.mongodb URI and database or both legacy extraEnv settings" }}{{ end }}
+{{- if and $mongo.auth.oidcEnvironment (ne $mongo.auth.mechanism "MONGODB-OIDC") }}{{ fail "MongoDB OIDC environment requires MONGODB-OIDC mechanism" }}{{ end }}
+{{- if and $mongo.auth.oidcTokenResource (not $mongo.auth.oidcEnvironment) }}{{ fail "MongoDB OIDC token resource requires an OIDC environment" }}{{ end }}
+{{- if and (has $mongo.auth.oidcEnvironment (list "azure" "gcp")) (not $mongo.auth.oidcTokenResource) }}{{ fail "MongoDB Azure or GCP OIDC requires a token resource" }}{{ end }}
+{{- if and .Values.search.enabled (eq .Values.search.provider "mongodb") (or $mongo.uriSecret.name $mongo.database $mongo.auth.mechanism $mongo.auth.oidcEnvironment $mongo.auth.oidcTokenResource) }}
+{{- if or (not $mongo.uriSecret.name) (not $mongo.database) }}{{ fail "search.mongodb.uriSecret.name and database must be set together" }}{{ end }}
+{{- range (list "HUB_MONGODB_URI" "HUB_MONGODB_DATABASE" "MONGODB_AUTH_MECHANISM" "MONGODB_OIDC_ENVIRONMENT" "MONGODB_OIDC_TOKEN_RESOURCE") }}{{- if hasKey $names . }}{{ fail (printf "search.mongodb conflicts with extraEnv %s" .) }}{{ end }}{{- end }}
+{{- end }}
 - {name: HUB_DATABASE_AUTH, value: {{ .Values.database.auth | quote }}}
 {{- if eq .Values.database.auth "aws-iam" }}
 - {name: AWS_REGION, value: {{ required "database.awsRegion is required" .Values.database.awsRegion | quote }}}
@@ -62,6 +76,20 @@
 {{- end }}
 {{- if eq .Values.search.provider "lancedb" }}
 - {name: HUB_LANCEDB_PATH, value: {{ .Values.search.lancePath | quote }}}
+{{- end }}
+{{- if and (eq .Values.search.provider "mongodb") $mongo.uriSecret.name }}
+- name: HUB_MONGODB_URI
+  valueFrom: {secretKeyRef: {name: {{ $mongo.uriSecret.name | quote }}, key: {{ $mongo.uriSecret.key | quote }}}}
+- {name: HUB_MONGODB_DATABASE, value: {{ $mongo.database | quote }}}
+{{- with $mongo.auth.mechanism }}
+- {name: MONGODB_AUTH_MECHANISM, value: {{ . | quote }}}
+{{- end }}
+{{- with $mongo.auth.oidcEnvironment }}
+- {name: MONGODB_OIDC_ENVIRONMENT, value: {{ . | quote }}}
+{{- end }}
+{{- with $mongo.auth.oidcTokenResource }}
+- {name: MONGODB_OIDC_TOKEN_RESOURCE, value: {{ . | quote }}}
+{{- end }}
 {{- end }}
 {{- end }}
 

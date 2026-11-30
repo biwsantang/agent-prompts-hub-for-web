@@ -5,7 +5,7 @@ runtime=${1:?runtime image required}
 ops=$runtime
 name="hub-release-$$"
 cleanup() {
-  docker rm -f "$name-app" "$name-app-bad" "$name-db" "$name-embed" >/dev/null 2>&1 || true
+  docker rm -f "$name-app" "$name-app-bad" "$name-app-readonly" "$name-db" "$name-embed" >/dev/null 2>&1 || true
   docker volume rm "$name-data" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
 }
@@ -94,4 +94,14 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [ "$failed" = true ] || { docker logs "$name-app-bad" >&2; echo 'Provider initialization failure was not recorded' >&2; exit 1; }
+# Probe whether the actual runtime can start with a read-only root and explicit writable paths.
+docker stop --time 40 "$name-app-bad" >/dev/null
+docker run -d --name "$name-app-readonly" --network "$name" --read-only --tmpfs /tmp --tmpfs /app/.next/cache -v "$name-data":/data -e DATABASE_URL="$database" -e BETTER_AUTH_URL=http://127.0.0.1:3000 -e BETTER_AUTH_SECRET="$secret" -e HUB_MODE=private -e HUB_STORAGE=volume -e HUB_STORAGE_ROOT=/data "$runtime" >/dev/null
+readonly_ready=false
+for _ in $(seq 1 60); do
+  if docker exec "$name-app-readonly" node -e 'fetch("http://127.0.0.1:3000/api/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then readonly_ready=true; break; fi
+  sleep 1
+done
+[ "$readonly_ready" = true ] || { docker logs "$name-app-readonly" >&2; echo 'Read-only runtime did not become ready' >&2; exit 1; }
+echo 'Read-only runtime readiness passed with writable /tmp and Next.js cache'
 echo 'Release image migration, workflow indexing, adapter, security and readiness tests passed'
