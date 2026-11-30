@@ -1,7 +1,7 @@
 replicaCount: 1
 image:
   repository: ghcr.io/biwsantang/prompts-hub-for-web
-  tag: "0.1.2"
+  tag: "0.1.3"
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
@@ -10,6 +10,9 @@ migration:
   backoffLimit: 2
   activeDeadlineSeconds: 600
   resources: {}
+  serviceAccount:
+    name: ""
+  extraEnv: []
 app:
   publicUrl: "http://localhost:3000"
   maxPackageBytes: 5242880
@@ -55,6 +58,13 @@ search:
     baseUrl: ""
     apiKeySecret: {name: "", key: api-key}
   lancePath: /data/search-index
+  mongodb:
+    uriSecret: {name: "", key: uri}
+    database: ""
+    auth:
+      mechanism: ""
+      oidcEnvironment: ""
+      oidcTokenResource: ""
 serviceAccount:
   create: true
   name: ""
@@ -71,7 +81,12 @@ ingress:
   annotations: {}
   tls: {enabled: false, existingSecret: ""}
 resources: {}
-podSecurityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+podAnnotations: {}
+terminationGracePeriodSeconds: 60
+startupProbe: {}
+readinessProbe: {httpGet: {path: /api/health/ready, port: http}, initialDelaySeconds: 3, periodSeconds: 10, timeoutSeconds: 6}
+livenessProbe: {httpGet: {path: /api/health/live, port: http}, initialDelaySeconds: 15, periodSeconds: 20}
+podSecurityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
 containerSecurityContext:
   allowPrivilegeEscalation: false
   capabilities: {drop: [ALL]}

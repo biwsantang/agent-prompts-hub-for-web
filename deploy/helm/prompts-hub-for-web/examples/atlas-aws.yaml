@@ -1,0 +1,14 @@
+# Layer over aurora-s3-irsa.yaml; create hub-atlas and hub-embedding Secrets.
+# Configure the IAM role as an Atlas database user with required privileges.
+search:
+  enabled: true
+  provider: mongodb
+  embedding:
+    model: text-embedding-3-small
+    dimensions: 1536
+    apiKeySecret: {name: hub-embedding, key: api-key}
+  mongodb:
+    uriSecret: {name: hub-atlas, key: uri}
+    database: prompts_hub
+    auth:
+      mechanism: MONGODB-AWS

@@ -5,6 +5,8 @@ set -eu
 [ "$(kubectl config current-context)" = kind-hub-release ] || { echo 'Refusing to use a non-test cluster' >&2; exit 1; }
 namespace=hub-chart-rehearsal
 cleanup() {
+  helm uninstall restricted -n hub-chart-restricted >/dev/null 2>&1 || true
+  kubectl delete namespace hub-chart-restricted --wait=false >/dev/null 2>&1 || true
   helm uninstall hub -n "$namespace" >/dev/null 2>&1 || true
   kubectl delete namespace "$namespace" --wait=false >/dev/null 2>&1 || true
 }
@@ -88,4 +90,10 @@ fi
 kubectl -n "$namespace" create secret generic hub-secrets --from-literal=database-url='postgres://hub:release-test-only@hub-db:5432/hub' --from-literal=auth-secret='release-test-secret-at-least-32-characters' --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 helm upgrade hub "$chart" -n "$namespace" --reuse-values --set migration.backoffLimit=2 --set migration.activeDeadlineSeconds=600 --wait --timeout 180s
 helm test hub -n "$namespace" --timeout 120s
+kubectl create namespace hub-chart-restricted >/dev/null
+kubectl label namespace hub-chart-restricted pod-security.kubernetes.io/enforce=restricted >/dev/null
+kubectl -n hub-chart-restricted create secret generic hub-secrets --from-literal=database-url='postgres://hub:release-test-only@hub-db.hub-chart-rehearsal:5432/hub' --from-literal=auth-secret='release-test-secret-at-least-32-characters' >/dev/null
+helm install restricted "$chart" -n hub-chart-restricted --set image.repository=hub-test-runtime --set image.tag=latest --set image.pullPolicy=Never --wait --timeout 180s
+helm test restricted -n hub-chart-restricted --timeout 120s
+echo 'Restricted Pod Security installation and smoke test passed'
 echo 'Packaged chart installation, upgrade, failed migration and recovery passed'

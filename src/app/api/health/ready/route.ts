@@ -6,8 +6,9 @@ import { getSettings } from "@/lib/settings";
 import { requiredEnv } from "@/lib/config";
 export async function GET() {
   try {
-    await getPool().query("SELECT 1");
-    await getSettings();
+    const readinessQuery = { text: "SELECT 1", query_timeout: 1500 };
+    await getPool().query(readinessQuery);
+    await getSettings(1500);
     if ((process.env.HUB_STORAGE ?? "volume") === "volume")
       await access(requiredEnv("HUB_STORAGE_ROOT"), constants.W_OK);
     else if (process.env.HUB_STORAGE === "s3") {
@@ -16,9 +17,14 @@ export async function GET() {
         endpoint: process.env.HUB_S3_ENDPOINT || undefined,
         forcePathStyle: process.env.HUB_S3_FORCE_PATH_STYLE === "true",
       });
-      await client.send(
-        new HeadBucketCommand({ Bucket: requiredEnv("HUB_S3_BUCKET") }),
-      );
+      try {
+        await client.send(
+          new HeadBucketCommand({ Bucket: requiredEnv("HUB_S3_BUCKET") }),
+          { abortSignal: AbortSignal.timeout(1500) },
+        );
+      } finally {
+        client.destroy();
+      }
     } else throw new Error("Unknown storage");
     return new Response("ready", { headers: { "cache-control": "no-store" } });
   } catch {

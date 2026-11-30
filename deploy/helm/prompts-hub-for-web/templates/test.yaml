@@ -10,7 +10,7 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
-      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: smoke
           image: {{ include "hub.image" .Values.image | quote }}
@@ -23,4 +23,4 @@ spec:
               fetch('http://{{ include "hub.name" . }}:{{ .Values.service.port }}/.well-known/workflow/v1/flow', {method:'POST'})])
               .then(([health, catalog, workflow]) => { if (health.status !== 200 || catalog.status !== 401 || workflow.status !== 404) process.exit(1); })
               .catch(() => process.exit(1));
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}

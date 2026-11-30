@@ -1,8 +1,12 @@
 {{- if .Values.migration.enabled }}
+{{- $reserved := list "DATABASE_URL" "HUB_DATABASE_AUTH" "HUB_DATABASE_CA_FILE" "AWS_REGION" -}}
+{{- $names := dict -}}
+{{- range .Values.migration.extraEnv }}{{- if or (has .name $reserved) (hasKey $names .name) }}{{ fail (printf "migration.extraEnv duplicates variable %s" .name) }}{{ end }}{{- $_ := set $names .name true }}{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ include "hub.name" . }}-migrate
+  labels: {{ include "hub.labels" . | nindent 4 }}
   annotations:
     helm.sh/hook: pre-install,pre-upgrade
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
@@ -13,8 +17,12 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
-      {{- if eq .Values.database.auth "aws-iam" }}
+      {{- if .Values.migration.serviceAccount.name }}
+      serviceAccountName: {{ .Values.migration.serviceAccount.name | quote }}
+      {{- else if eq .Values.database.auth "aws-iam" }}
       serviceAccountName: {{ include "hub.serviceAccount" . }}
+      {{- end }}
+      {{- if eq .Values.database.auth "aws-iam" }}
       volumes:
         - name: rds-ca
           secret: {secretName: {{ required "database.caSecret.name is required" .Values.database.caSecret.name | quote }}, items: [{key: {{ .Values.database.caSecret.key | quote }}, path: ca.pem}]}
@@ -39,6 +47,9 @@ spec:
             {{- end }}
             - name: DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.app.secrets.databaseUrl.name | quote }}, key: {{ .Values.app.secrets.databaseUrl.key | quote }}}}
+            {{- with .Values.migration.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
           resources: {{ toYaml .Values.migration.resources | nindent 12 }}
 {{- end }}

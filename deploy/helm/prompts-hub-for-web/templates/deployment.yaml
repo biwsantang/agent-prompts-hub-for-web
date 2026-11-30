@@ -7,7 +7,7 @@
 {{- if and .Values.search.enabled (eq .Values.search.provider "lancedb") (ne .Values.storage.backend "volume") }}
 {{- fail "LanceDB search requires a shared volume; use volume storage" }}
 {{- end }}
-{{- if and (eq .Values.database.auth "aws-iam") .Values.migration.enabled .Values.serviceAccount.create }}
+{{- if and (eq .Values.database.auth "aws-iam") .Values.migration.enabled .Values.serviceAccount.create (not .Values.migration.serviceAccount.name) }}
 {{- fail "IAM migrations require a pre-existing service account; set serviceAccount.create=false and serviceAccount.name" }}
 {{- end }}
 {{- if and (not .Values.serviceAccount.create) (not .Values.serviceAccount.name) }}
@@ -23,6 +23,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "hub.name" . }}
+  labels: {{ include "hub.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   {{- if eq .Values.storage.backend "volume" }}
@@ -32,8 +33,14 @@ spec:
     matchLabels: {app.kubernetes.io/name: {{ include "hub.name" . }}}
   template:
     metadata:
-      labels: {app.kubernetes.io/name: {{ include "hub.name" . }}}
+      labels:
+        app.kubernetes.io/name: {{ include "hub.name" . }}
+        {{- include "hub.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{ toYaml . | nindent 8 }}
+      {{- end }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       serviceAccountName: {{ include "hub.serviceAccount" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
@@ -57,8 +64,11 @@ spec:
           env:
             {{- include "hub.env" . | nindent 12 }}
           securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
-          readinessProbe: {httpGet: {path: /api/health/ready, port: http}, initialDelaySeconds: 3, periodSeconds: 10}
-          livenessProbe: {httpGet: {path: /api/health/live, port: http}, initialDelaySeconds: 15, periodSeconds: 20}
+          {{- with .Values.startupProbe }}
+          startupProbe: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe: {{ toYaml .Values.readinessProbe | nindent 12 }}
+          livenessProbe: {{ toYaml .Values.livenessProbe | nindent 12 }}
           resources: {{ toYaml .Values.resources | nindent 12 }}
           {{- if or (eq .Values.storage.backend "volume") (eq .Values.database.auth "aws-iam") }}
           volumeMounts:

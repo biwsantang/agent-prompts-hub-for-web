@@ -56,16 +56,18 @@ function ceilingSetting(
         : "default";
   return { value, source, locked: false, ceiling };
 }
-export async function getSettings(): Promise<Settings> {
+export async function getSettings(queryTimeout?: number): Promise<Settings> {
+  const query = {
+    text: "SELECT assistant_enabled,assistant_model,github_import_enabled,max_package_bytes,max_token_ttl_seconds FROM admin_settings WHERE singleton=true",
+    query_timeout: queryTimeout,
+  };
   const result = await getPool().query<{
     assistant_enabled: boolean | null;
     assistant_model: string | null;
     github_import_enabled: boolean | null;
     max_package_bytes: number | null;
     max_token_ttl_seconds: number | null;
-  }>(
-    "SELECT assistant_enabled,assistant_model,github_import_enabled,max_package_bytes,max_token_ttl_seconds FROM admin_settings WHERE singleton=true",
-  );
+  }>(query);
   const row = result.rows[0];
   const envModel = process.env.HUB_AI_MODEL;
   if (envModel !== undefined && (!envModel.trim() || envModel.length > 128))

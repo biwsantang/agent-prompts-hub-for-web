@@ -1,0 +1,12 @@
+# Create hub-secrets and ingress TLS secret in the release namespace first.
+app:
+  publicUrl: https://prompts.example.com
+storage:
+  backend: volume
+  volume:
+    size: 10Gi
+ingress:
+  enabled: true
+  className: nginx
+  host: prompts.example.com
+  tls: {enabled: true, existingSecret: prompts-tls}
