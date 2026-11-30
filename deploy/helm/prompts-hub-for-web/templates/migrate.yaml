@@ -1,0 +1,44 @@
+{{- if .Values.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "hub.name" . }}-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- if eq .Values.database.auth "aws-iam" }}
+      serviceAccountName: {{ include "hub.serviceAccount" . }}
+      volumes:
+        - name: rds-ca
+          secret: {secretName: {{ required "database.caSecret.name is required" .Values.database.caSecret.name | quote }}, items: [{key: {{ .Values.database.caSecret.key | quote }}, path: ca.pem}]}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "hub.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate"]
+          {{- if eq .Values.database.auth "aws-iam" }}
+          volumeMounts: [{name: rds-ca, mountPath: /etc/hub-rds-ca, readOnly: true}]
+          {{- end }}
+          env:
+            - {name: HUB_DATABASE_AUTH, value: {{ .Values.database.auth | quote }}}
+            {{- if eq .Values.database.auth "aws-iam" }}
+            - {name: AWS_REGION, value: {{ required "database.awsRegion is required" .Values.database.awsRegion | quote }}}
+            - {name: HUB_DATABASE_CA_FILE, value: /etc/hub-rds-ca/ca.pem}
+            {{- end }}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.app.secrets.databaseUrl.name | quote }}, key: {{ .Values.app.secrets.databaseUrl.key | quote }}}}
+          securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources: {{ toYaml .Values.migration.resources | nindent 12 }}
+{{- end }}

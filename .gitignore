@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env*
+!.env.example
+coverage/
+*.tsbuildinfo
+.DS_Store
+/.swc
+
+/src/app/.well-known/workflow/

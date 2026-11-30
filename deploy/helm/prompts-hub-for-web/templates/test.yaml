@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "hub.name" . }}-test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: smoke
+          image: {{ include "hub.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "-e"]
+          args:
+            - >-
+              Promise.all([fetch('http://{{ include "hub.name" . }}:{{ .Values.service.port }}/api/health/ready'),
+              fetch('http://{{ include "hub.name" . }}:{{ .Values.service.port }}/api/v1/prompts'),
+              fetch('http://{{ include "hub.name" . }}:{{ .Values.service.port }}/.well-known/workflow/v1/flow', {method:'POST'})])
+              .then(([health, catalog, workflow]) => { if (health.status !== 200 || catalog.status !== 401 || workflow.status !== 404) process.exit(1); })
+              .catch(() => process.exit(1));
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

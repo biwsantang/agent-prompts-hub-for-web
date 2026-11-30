@@ -1,0 +1,70 @@
+name: Verify
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hub
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: hub_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hub -d hub_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://hub:test-only-password@127.0.0.1:5432/hub_test
+      HUB_MODE: private
+      HUB_STORAGE: volume
+      HUB_STORAGE_ROOT: /tmp/hub-packages
+      BETTER_AUTH_URL: http://127.0.0.1:3000
+      BETTER_AUTH_SECRET: ephemeral-ci-secret-at-least-32-characters
+      HUB_TEST_ORIGIN: http://127.0.0.1:3000
+      HUB_TEST_EMAIL: integration@example.test
+      HUB_TEST_PASSWORD: integration-only-password
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+      - run: npm install --global pnpm@11.11.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: sh tests/chart-values.sh
+      - run: pnpm check
+      - run: pnpm audit --prod --audit-level moderate
+      - run: pnpm db:migrate
+      - run: HUB_ADMIN_EMAIL="$HUB_TEST_EMAIL" HUB_ADMIN_PASSWORD="$HUB_TEST_PASSWORD" pnpm exec tsx scripts/bootstrap.ts
+      - name: Run application and integration journey
+        run: |
+          for suite in integration machine settings github-token oauth; do
+            node scripts/secure-server.mjs > /tmp/hub.log 2>&1 &
+            app_pid=$!
+            trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+            ready=false
+            for _ in $(seq 1 40); do
+              if curl --fail --silent -o /dev/null "$HUB_TEST_ORIGIN/api/health/ready"; then ready=true; break; fi
+              sleep 1
+            done
+            if [ "$ready" != true ]; then cat /tmp/hub.log; exit 1; fi
+            pnpm "test:$suite"
+            kill "$app_pid"
+            wait "$app_pid" || true
+            trap - EXIT
+          done
+      - name: Verify private-mode access
+        run: |
+          HUB_MODE=private BETTER_AUTH_URL=http://127.0.0.1:3001 PORT=3001 HUB_INTERNAL_PORT=3102 pnpm start > /tmp/hub-private.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl --silent -o /dev/null http://127.0.0.1:3001/login; then break; fi
+            sleep 1
+          done
+          HUB_TEST_ORIGIN=http://127.0.0.1:3001 pnpm test:private
