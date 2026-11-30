@@ -26,6 +26,9 @@ COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node src ./src
 COPY --chown=node:node migrations ./migrations
 COPY --chown=node:node vendor ./vendor
+# The image runs prebuilt application code and tsx; it does not run npm or tsc.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    && find /app/node_modules/.pnpm -path '*/@typescript/typescript-linux-*/lib/tsc' -type f -delete
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/app/scripts/entrypoint.sh"]
