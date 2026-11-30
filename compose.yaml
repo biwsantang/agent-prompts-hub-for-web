@@ -1,0 +1,40 @@
+services:
+  database:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: hub
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    build:
+      context: .
+      target: build
+    command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/migrate.ts"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set a PostgreSQL connection URL}
+    depends_on:
+      database:
+        condition: service_healthy
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      HUB_MODE: ${HUB_MODE:?Set HUB_MODE to public or private}
+      DATABASE_URL: ${DATABASE_URL:?Set a PostgreSQL connection URL}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set the externally reachable origin}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set a random secret}
+volumes:
+  postgres-data:

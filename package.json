@@ -1,0 +1,50 @@
+{
+  "name": "agent-prompts-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.11.0",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:conformance && pnpm build",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "test:conformance": "node vendor/agent-prompts/conformance/run-node.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.84",
+    "@ai-sdk/react": "4.0.188",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
+    "ai": "7.0.183",
+    "ajv": "8.17.1",
+    "better-auth": "1.7.29",
+    "markdown-it": "^15.0.3",
+    "next": "16.4.6",
+    "pg": "^8.16.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "yaml": "^2.8.1",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^26.0.0",
+    "@types/pg": "^8.15.5",
+    "@types/react": "^19.2.10",
+    "@types/react-dom": "^19.2.3",
+    "tsx": "^4.21.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
