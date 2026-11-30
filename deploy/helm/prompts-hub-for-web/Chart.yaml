@@ -3,6 +3,6 @@ name: prompts-hub-for-web
 version: 0.1.3
 appVersion: "0.1.3"
 description: Private self-hosted Agent Prompts Hub
-home: https://github.com/biwsantang/agent-prompts-hub-for-web
+home: https://github.com/biwsantang/prompts-hub-for-web
 sources:
-  - https://github.com/biwsantang/agent-prompts-hub-for-web
+  - https://github.com/biwsantang/prompts-hub-for-web
