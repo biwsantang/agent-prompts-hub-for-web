@@ -1,7 +1,7 @@
 apiVersion: v2
 name: prompts-hub-for-web
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: "0.1.1"
 description: Private self-hosted Agent Prompts Hub
 home: https://github.com/biwsantang/agent-prompts-hub-for-web
 sources:
