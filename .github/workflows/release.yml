@@ -35,12 +35,19 @@ jobs:
       - name: Verify production image
         run: tests/release-images.sh hub-test-runtime
       - name: Scan runtime image
-        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
-        with:
-          image-ref: hub-test-runtime
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) asset=64bit; digest=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf ;;
+            aarch64) asset=ARM64; digest=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 ;;
+            *) exit 1 ;;
+          esac
+          archive="trivy_0.76.2_Linux-${asset}.tar.gz"
+          curl --fail --location --retry 3 -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/$archive"
+          echo "$digest  $archive" | sha256sum --check
+          tar -xzf "$archive" trivy
+          ./trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hub-test-runtime
       - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
         with:
           version: v4.2.3
