@@ -36,5 +36,8 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set a PostgreSQL connection URL}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set the externally reachable origin}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set a random secret}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HUB_AI_MODEL: ${HUB_AI_MODEL:-}
+      HUB_GITHUB_TOKEN: ${HUB_GITHUB_TOKEN:-}
 volumes:
   postgres-data:

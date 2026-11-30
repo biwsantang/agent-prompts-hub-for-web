@@ -5,11 +5,16 @@ export const dynamic = "force-dynamic";
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; offset?: string }>;
 }) {
   const mode = await requireCatalogAccess();
-  const q = (await searchParams).q ?? "";
-  const prompts = await searchPrompts(mode, q);
+  const params = await searchParams;
+  const q = typeof params.q === "string" ? params.q : "";
+  const offset = Math.max(
+    0,
+    Math.min(Number.parseInt(params.offset ?? "0", 10) || 0, 100000),
+  );
+  const prompts = await searchPrompts(mode, q, offset);
   return (
     <>
       <header>
@@ -17,7 +22,9 @@ export default async function Home({
           ✳ <span>Agent Prompts</span>
           <em>hub</em>
         </Link>
-        <span className="header-note">A library for thoughtful work</span>
+        <Link className="header-note" href="/manage">
+          Manage collection ↗
+        </Link>
       </header>
       <main id="main">
         <section className="hero">
@@ -92,6 +99,22 @@ export default async function Home({
               ))}
             </div>
           )}
+          <nav aria-label="Catalog pages">
+            {offset > 0 && (
+              <Link
+                href={`/?q=${encodeURIComponent(q)}&offset=${Math.max(0, offset - 100)}`}
+              >
+                ← Previous
+              </Link>
+            )}{" "}
+            {prompts.length === 100 && (
+              <Link
+                href={`/?q=${encodeURIComponent(q)}&offset=${offset + 100}`}
+              >
+                Next →
+              </Link>
+            )}
+          </nav>
         </section>
       </main>
       <Assistant />

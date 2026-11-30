@@ -1,6 +1,8 @@
 import { openai } from "@ai-sdk/openai";
 import { convertToModelMessages, streamText, validateUIMessages } from "ai";
 import { getAuth } from "@/lib/auth";
+import { limitedBody } from "@/lib/request";
+import { getPool } from "@/lib/db";
 
 export async function POST(request: Request) {
   const configuredOrigin = process.env.BETTER_AUTH_URL;
@@ -15,11 +17,25 @@ export async function POST(request: Request) {
   if (!session) return new Response("Sign in required", { status: 401 });
   if (!process.env.OPENAI_API_KEY || !process.env.HUB_AI_MODEL)
     return new Response("Assistant is not configured", { status: 503 });
-  const raw = await request.text();
-  if (raw.length > 16_000)
-    return new Response("Request too large", { status: 413 });
+  await getPool().query(
+    "DELETE FROM assistant_usage WHERE user_id=$1 AND minute < now() - interval '1 day'",
+    [session.user.id],
+  );
+  const limit = await getPool().query(
+    `INSERT INTO assistant_usage(user_id,minute,requests)
+    VALUES ($1,date_trunc('minute',now()),1)
+    ON CONFLICT (user_id,minute) DO UPDATE SET requests=assistant_usage.requests+1
+    WHERE assistant_usage.requests < 10 RETURNING requests`,
+    [session.user.id],
+  );
+  if (!limit.rowCount)
+    return new Response("Rate limit exceeded", {
+      status: 429,
+      headers: { "retry-after": "60" },
+    });
   try {
-    const data: unknown = JSON.parse(raw);
+    const raw = await limitedBody(request, 16_000);
+    const data: unknown = JSON.parse(raw.toString("utf8"));
     if (
       !data ||
       typeof data !== "object" ||
@@ -40,6 +56,7 @@ export async function POST(request: Request) {
       system:
         "Help the user improve an agent prompt. Be concise. Do not claim to have accessed their catalog.",
       messages: await convertToModelMessages(messages),
+      maxOutputTokens: 1500,
     });
     return result.toUIMessageStreamResponse();
   } catch {
