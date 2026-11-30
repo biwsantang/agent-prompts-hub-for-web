@@ -1,7 +1,10 @@
+import { requireMcpAuth } from "@better-auth/mcp";
+import { getAuth } from "@/lib/auth";
+import { requiredEnv } from "@/lib/config";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPrompt, searchPrompts } from "@/lib/catalog";
-import { deploymentMode } from "@/lib/config";
+import { checkClientToken } from "@/lib/tokens";
 const handler = createMcpHandler(
   () => {
     const server = new McpServer({
@@ -11,7 +14,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "search",
       {
-        description: "Search the public prompt catalog",
+        description: "Search the private prompt catalog",
         inputSchema: {
           query: z.string().max(200),
           offset: z.number().int().min(0).max(100000).optional(),
@@ -22,7 +25,7 @@ const handler = createMcpHandler(
           {
             type: "text" as const,
             text: JSON.stringify(
-              await searchPrompts("public", query, offset ?? 0),
+              await searchPrompts("private", query, offset ?? 0),
             ),
           },
         ],
@@ -31,11 +34,11 @@ const handler = createMcpHandler(
     server.registerTool(
       "get",
       {
-        description: "Get a public prompt and its metadata",
+        description: "Get a private prompt and its metadata",
         inputSchema: { name: z.string().max(64) },
       },
       async ({ name }) => {
-        const prompt = await getPrompt("public", name);
+        const prompt = await getPrompt("private", name);
         return {
           content: [
             {
@@ -50,7 +53,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "inventory",
       {
-        description: "List public prompt identities",
+        description: "List private prompt identities",
         inputSchema: { offset: z.number().int().min(0).max(100000).optional() },
       },
       async ({ offset }) => ({
@@ -58,7 +61,7 @@ const handler = createMcpHandler(
           {
             type: "text" as const,
             text: JSON.stringify(
-              (await searchPrompts("public", "", offset ?? 0)).map(
+              (await searchPrompts("private", "", offset ?? 0)).map(
                 (item) => item.name,
               ),
             ),
@@ -71,9 +74,16 @@ const handler = createMcpHandler(
   { maxRequestBodySize: 65536 },
 );
 export async function POST(request: Request) {
-  if (deploymentMode() !== "public")
-    return new Response("Private MCP is not configured", { status: 403 });
-  return handler.fetch(request);
+  if (await checkClientToken(request, "packages:read"))
+    return handler.fetch(request);
+  const resource = new URL(
+    "/api/mcp",
+    requiredEnv("BETTER_AUTH_URL"),
+  ).toString();
+  return requireMcpAuth(getAuth(), (req) => handler.fetch(req), {
+    resource,
+    requiredScopes: ["mcp:read"],
+  })(request);
 }
 export async function GET() {
   return new Response("Method not allowed", {

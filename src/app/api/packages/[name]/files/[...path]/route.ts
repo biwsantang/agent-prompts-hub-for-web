@@ -1,5 +1,6 @@
 import { catalogApiAccess } from "@/lib/catalog";
 import { getPool } from "@/lib/db";
+import { getObject } from "@/lib/storage";
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ name: string; path: string[] }> },
@@ -19,11 +20,17 @@ export async function GET(
     )
   )
     return new Response("Not found", { status: 404 });
-  const result = await getPool().query<{ content: Buffer }>(
-    `SELECT f.content FROM prompt_files f JOIN prompts p ON p.name=f.prompt_name WHERE p.name=$1 AND p.archived_at IS NULL AND f.path=$2 AND ($3='private' OR p.visibility='public')`,
+  const result = await getPool().query<{
+    content: Buffer | null;
+    object_key: string | null;
+  }>(
+    `SELECT f.content,f.object_key FROM prompt_files f JOIN prompts p ON p.name=f.prompt_name WHERE p.name=$1 AND p.archived_at IS NULL AND f.path=$2 AND ($3='private' OR p.visibility='public')`,
     [name, filePath, mode],
   );
   if (!result.rowCount) return new Response("Not found", { status: 404 });
+  const content =
+    result.rows[0].content ??
+    (await getObject(result.rows[0].object_key ?? ""));
   const extension = filePath.split(".").at(-1)?.toLowerCase();
   const types: Record<string, string> = {
     png: "image/png",
@@ -35,7 +42,7 @@ export async function GET(
     md: "text/plain; charset=utf-8",
   };
   const safeInline = !!extension && !!types[extension];
-  return new Response(new Uint8Array(result.rows[0].content).buffer, {
+  return new Response(new Uint8Array(content).buffer, {
     headers: {
       "content-type": safeInline
         ? types[extension ?? ""]

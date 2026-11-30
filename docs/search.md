@@ -1,0 +1,36 @@
+# Semantic search and indexing
+
+PostgreSQL remains the authoritative catalog. Semantic search is optional and disabled by default. When enabled, a Workflow SDK step embeds prompt names, descriptions and bodies (up to 30,000 characters) using an OpenAI-compatible embedding API and writes a derived index. **This sends that content to the configured embedding service**; choose an appropriately trusted endpoint. Search combines semantic and PostgreSQL full-text ranks. Results are checked against current PostgreSQL state before being returned; archived or superseded content is excluded. If semantic search fails, search falls back to keyword results. Semantic ranking is limited to the first 900 offsets and at most 1,000 candidates.
+
+A PostgreSQL transaction records each content change as an indexing job. Workflow SDK’s PostgreSQL world executes indexing steps and retries failures; an in-process outbox reconciler schedules committed prompt generations and records vector IDs for cleanup. Manage shows the configured provider and pending/failed job counts; it is not a live provider-health check. Keep the application running, investigate persistent failures, and rebuild the index after restoring the catalog. Changing provider, model, dimensions or endpoint creates a new index and schedules reindexing; old provider indexes are not automatically removed. Remove old indexes only after confirming the new index is complete and no other service uses them. Indexes can contain sensitive derived information and need access controls and retention appropriate to the catalog.
+
+## Configuration
+
+Set `HUB_VECTOR_PROVIDER` to `pgvector`, `mongodb`, `lancedb`, `qdrant`, `weaviate`, `opensearch`, `chroma`, or `pinecone`; `none` disables it. Set `HUB_EMBEDDING_PROVIDER=openai`, `HUB_EMBEDDING_MODEL`, `HUB_EMBEDDING_DIMENSIONS` (1–2000), `OPENAI_API_KEY`, and optionally `HUB_EMBEDDING_BASE_URL`. Dimensions must match the model and store. Provider-specific settings:
+
+| Provider | Settings |
+| --- | --- |
+| PostgreSQL pgvector | Uses `DATABASE_URL`; PostgreSQL must support the vector extension and the database identity must be allowed to create the index. |
+| MongoDB Atlas | `HUB_MONGODB_URI`, `HUB_MONGODB_DATABASE`; optionally `MONGODB_AUTH_MECHANISM` (`MONGODB-AWS`, `MONGODB-OIDC`, or `SCRAM-SHA-256`). For workload OIDC, set `MONGODB_OIDC_ENVIRONMENT` to `k8s`, `azure`, or `gcp`; Azure and GCP also require `MONGODB_OIDC_TOKEN_RESOURCE`. Configure workload identity and Atlas authorization separately. |
+| LanceDB | `HUB_LANCEDB_PATH` on persistent storage, accessible by the application. Use a single replica. |
+| Qdrant | `HUB_QDRANT_URL`, optional `HUB_QDRANT_API_KEY`. |
+| Weaviate | `HUB_WEAVIATE_URL`, `HUB_WEAVIATE_GRPC_PORT`, optional `HUB_WEAVIATE_API_KEY`. Override the gRPC host or TLS choice with `HUB_WEAVIATE_GRPC_HOST` and `HUB_WEAVIATE_GRPC_SECURE=true|false` when they differ from HTTP. |
+| OpenSearch | `HUB_OPENSEARCH_URL`, optional paired `HUB_OPENSEARCH_USERNAME` and `HUB_OPENSEARCH_PASSWORD`. AWS request signing is not implemented. |
+| Chroma | `HUB_CHROMA_URL`, optional `HUB_CHROMA_API_KEY`. |
+| Pinecone | `HUB_PINECONE_API_KEY`, `HUB_PINECONE_CLOUD` (`aws`, `gcp`, or `azure`), `HUB_PINECONE_REGION`. |
+
+URLs must not contain embedded credentials or query parameters. Use TLS and restricted credentials for remote services. Provider-specific network, privilege and index requirements still apply. Managed Atlas, Pinecone and Aurora authentication require verification in the target environment.
+
+For Compose, add `-f compose.search.yaml` and provide these variables; the application starts the Workflow SDK PostgreSQL world. For Kubernetes, set `search.enabled`, `search.provider`, `search.embedding.model`, `search.embedding.dimensions` and `search.embedding.apiKeySecret` in Helm values. Supply provider-specific variables through `extraEnv`, using Secret references for credentials. Workflow execution runs in the application process; LanceDB requires volume storage and a path inside its mount. Provision pgvector or other vector services separately. API keys for the assistant and embedding currently share `OPENAI_API_KEY` and must use the same secret when both are enabled.
+
+For Aurora IAM authentication, set `HUB_DATABASE_AUTH=aws-iam`, a passwordless PostgreSQL `DATABASE_URL`, `HUB_DATABASE_CA_FILE`, and `AWS_REGION` (or `AWS_DEFAULT_REGION`); the AWS credential chain supplies the signing identity. TLS verifies the supplied CA. In Helm, configure `database.auth`, `database.awsRegion`, and an existing `database.caSecret`, and use a pre-existing service account when the pre-install migration job is enabled. The local Compose example does not provision the IAM CA or workload identity; configure those explicitly in your environment. Real AWS connectivity and token renewal must be tested with your Aurora instance.
+
+For an isolated deployment test with a deterministic OpenAI-compatible embedding fixture that maps both the sample prompt and `cosmic` to the same vector, run `pnpm test:container-search` with `HUB_TEST_ORIGIN`, `HUB_TEST_EMAIL`, and `HUB_TEST_PASSWORD`. This exercises authenticated upload, Workflow SDK indexing, semantic retrieval, and archive through the running application. Use only a disposable catalog; the test creates and archives a fixture package.
+
+## Workflow execution and upgrade
+
+The application starts the self-hosted Workflow SDK PostgreSQL world when vector search is enabled. A small in-process reconciler scans the transactional outbox and starts one SDK run for each pending prompt generation; SDK steps perform indexing and retries. The outbox is still required because the catalog change and `start()` do not share one database transaction. It is not a second queue service. Failed scheduling is retried, and terminal indexing failures are reconsidered after 30 seconds. For SDK CLI inspection use `WORKFLOW_POSTGRES_JOB_PREFIX=hub_workflow_`. Workflow data, including prompt names, is stored in PostgreSQL without SDK end-to-end encryption; protect the database and backups accordingly.
+
+Run the bundled `migrate` command before starting the new application; it applies both hub and Workflow schemas. Stop any older standalone search workers before migration 015 removes their lease columns. The SDK's internal execution routes have no built-in authentication. The bundled `serve` command runs Next.js on a private loopback listener and exposes a front proxy that rejects all `/.well-known/workflow` routes, including encoded variants; do not bypass it with `next start`, expose the internal port, or publish the development server. When running a reverse proxy or Kubernetes ingress, additionally keep that route inaccessible at the edge. Workflow-generated route files are build artifacts and are not source-controlled.
+
+The outbox dispatcher uses the SDK’s experimental start-hook token to deduplicate active runs; monitor SDK compatibility when upgrading. The SDK Postgres backend is a reference implementation. Real Aurora IAM, multi-replica crash recovery and production rollout across different workflow versions have not been verified. Use one application replica for LanceDB and validate other vector providers and PostgreSQL deployment settings in the target environment.

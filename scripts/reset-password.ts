@@ -1,5 +1,5 @@
 import { hashPassword } from "better-auth/crypto";
-import pg from "pg";
+import { getPool } from "../src/lib/db";
 const { DATABASE_URL, HUB_ADMIN_EMAIL, HUB_ADMIN_PASSWORD } = process.env;
 if (
   !DATABASE_URL ||
@@ -10,7 +10,7 @@ if (
   throw new Error(
     "Set DATABASE_URL, HUB_ADMIN_EMAIL and HUB_ADMIN_PASSWORD (at least 12 characters)",
   );
-const pool = new pg.Pool({ connectionString: DATABASE_URL });
+const pool = getPool();
 const client = await pool.connect();
 try {
   const hash = await hashPassword(HUB_ADMIN_PASSWORD);

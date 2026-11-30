@@ -1,5 +1,12 @@
 import { getAuth } from "./auth";
-export async function authorizeMutation(request: Request) {
+import { checkClientToken } from "./tokens";
+import { readBoundedStream } from "./bounded-stream";
+export async function authorizeMutation(
+  request: Request,
+  allowImportToken = false,
+) {
+  if (allowImportToken && (await checkClientToken(request, "packages:import")))
+    return true;
   const origin = process.env.BETTER_AUTH_URL;
   if (!origin || request.headers.get("origin") !== new URL(origin).origin)
     return false;
@@ -10,18 +17,5 @@ export async function limitedBody(request: Request, limit: number) {
   if (Number.isFinite(length) && length > limit)
     throw new Error("Request exceeds size limit");
   if (!request.body) throw new Error("Missing request body");
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > limit) {
-      await reader.cancel();
-      throw new Error("Request exceeds size limit");
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks);
+  return readBoundedStream(request.body, limit, "Request exceeds size limit");
 }

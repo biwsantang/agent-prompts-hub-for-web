@@ -37,7 +37,7 @@ export async function POST(
     }
     await client.query("DELETE FROM prompt_files WHERE prompt_name=$1", [name]);
     await client.query(
-      "INSERT INTO prompt_files(prompt_name,path,content) SELECT $1,path,content FROM prompt_revision_files WHERE revision_id=$2",
+      "INSERT INTO prompt_files(prompt_name,path,content,object_key) SELECT $1,path,content,object_key FROM prompt_revision_files WHERE revision_id=$2",
       [name, revision],
     );
     const restoredId = randomUUID();
@@ -47,7 +47,7 @@ export async function POST(
       [restoredId, revision],
     );
     await client.query(
-      "INSERT INTO prompt_revision_files(revision_id,path,content) SELECT $1,path,content FROM prompt_revision_files WHERE revision_id=$2",
+      "INSERT INTO prompt_revision_files(revision_id,path,content,object_key) SELECT $1,path,content,object_key FROM prompt_revision_files WHERE revision_id=$2",
       [restoredId, revision],
     );
     await client.query("COMMIT");

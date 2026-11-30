@@ -1,0 +1,202 @@
+name: Release candidate and publication
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified tag to GHCR (requires an explicit release decision)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+      - run: npm install --global pnpm@11.11.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm check
+      - run: pnpm audit --prod --audit-level moderate
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build production image
+        run: |
+          docker build --target runtime -t hub-test-runtime .
+      - name: Verify production image
+        run: tests/release-images.sh hub-test-runtime
+      - name: Scan runtime image
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
+        with:
+          image-ref: hub-test-runtime
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
+        with:
+          version: v4.2.3
+      - name: Verify chart
+        run: |
+          sh tests/chart-values.sh
+          helm package deploy/helm/prompts-hub-for-web --destination /tmp
+      - uses: helm/kind-action@0b5c88445f37b7e12a2ce1ecca7805b9046a74db # v1
+        with:
+          cluster_name: hub-release
+      - name: Load images and test install and upgrade in Kind
+        run: |
+          docker pull postgres:18
+          if ! kind load docker-image --name hub-release hub-test-runtime postgres:18; then
+            case "$(uname -m)" in x86_64) platform=linux/amd64 ;; aarch64) platform=linux/arm64 ;; *) exit 1 ;; esac
+            set -o pipefail
+            docker image save --platform "$platform" hub-test-runtime postgres:18 | docker exec --privileged -i hub-release-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+          fi
+          export KUBECONFIG="$HOME/.kube/config"
+          tests/release-chart.sh
+
+  publish-platform:
+    if: inputs.publish
+    needs: [quality, verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, platform: linux/amd64, arch: amd64}
+          - {runner: ubuntu-24.04-arm, platform: linux/arm64, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Require a matching release tag on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo 'Select a release tag' >&2; exit 1; }
+          version=$(node -p 'require("./package.json").version')
+          [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo 'Tag and package version differ' >&2; exit 1; }
+          grep -qx "version: $version" deploy/helm/prompts-hub-for-web/Chart.yaml
+          grep -qx "appVersion: \"$version\"" deploy/helm/prompts-hub-for-web/Chart.yaml
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push runtime candidate
+        id: runtime
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: runtime
+          platforms: ${{ matrix.platform }}
+          push: true
+          tags: ghcr.io/biwsantang/prompts-hub-for-web:candidate-${{ github.sha }}-${{ matrix.arch }}
+          provenance: mode=max
+          sbom: true
+      - name: Verify pulled platform digests
+        env:
+          RUNTIME_DIGEST: ${{ steps.runtime.outputs.digest }}
+        run: |
+          set -eu
+          runtime="ghcr.io/biwsantang/prompts-hub-for-web@$RUNTIME_DIGEST"
+          docker pull "$runtime"
+          tests/release-images.sh "$runtime"
+          mkdir -p /tmp/release-digests
+          printf '%s\n' "$RUNTIME_DIGEST" > /tmp/release-digests/runtime
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-digests-${{ matrix.arch }}
+          path: /tmp/release-digests/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: inputs.publish
+    needs: publish-platform
+    concurrency: prompts-hub-for-web-publication
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-digests-*
+          path: /tmp/platform-digests
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@f713795cb21599bc4e5c4b58cbad1da852d7eeb9 # v3
+      - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
+        with:
+          version: v4.2.3
+      - name: Assemble, sign and publish verified artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == "v$version" ]]
+          runtime=ghcr.io/biwsantang/prompts-hub-for-web
+          for arch in amd64 arm64; do
+            for name in runtime; do
+              digest=$(cat "/tmp/platform-digests/release-digests-$arch/$name")
+              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+            done
+          done
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if helm show chart oci://ghcr.io/biwsantang/charts/prompts-hub-for-web --version "$version" >/tmp/chart-existing 2>/tmp/chart-error; then
+            echo "Refusing to replace existing chart version $version" >&2; exit 1
+          fi
+          if ! grep -Eqi 'not found|manifest unknown' /tmp/chart-error; then
+            cat /tmp/chart-error >&2; echo 'Could not establish that chart version is unused' >&2; exit 1
+          fi
+          if docker buildx imagetools inspect "$runtime:$version" >/dev/null 2>/tmp/image-error; then
+            echo "Refusing to replace $runtime:$version" >&2; exit 1
+          fi
+          if ! grep -Eqi 'not found|manifest unknown' /tmp/image-error; then
+            cat /tmp/image-error >&2; echo "Could not establish that $runtime:$version is unused" >&2; exit 1
+          fi
+          docker buildx imagetools create --tag "$runtime:candidate-$GITHUB_SHA" "$runtime@$(cat /tmp/platform-digests/release-digests-amd64/runtime)" "$runtime@$(cat /tmp/platform-digests/release-digests-arm64/runtime)"
+          runtime_digest=$(docker buildx imagetools inspect "$runtime:candidate-$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          cosign sign --yes "$runtime@$runtime_digest"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$runtime@$runtime_digest" >/dev/null
+          docker buildx imagetools create --tag "$runtime:$version" "$runtime@$runtime_digest"
+          test "$(docker buildx imagetools inspect "$runtime:$version" --format '{{.Manifest.Digest}}')" = "$runtime_digest"
+          python3 scripts/prepare-release-chart.py "$version" "$runtime_digest"
+          helm lint deploy/helm/prompts-hub-for-web
+          helm package deploy/helm/prompts-hub-for-web --destination /tmp
+          helm push "/tmp/prompts-hub-for-web-$version.tgz" oci://ghcr.io/biwsantang/charts 2>&1 | tee /tmp/chart-push.log
+          # shellcheck disable=SC2016
+          chart_digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]*\)$/\1/p' /tmp/chart-push.log)
+          test -n "$chart_digest"
+          chart="ghcr.io/biwsantang/charts/prompts-hub-for-web@$chart_digest"
+          cosign sign --yes "$chart"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$chart" >/dev/null
+          mkdir -p /tmp/pulled-chart
+          helm pull oci://ghcr.io/biwsantang/charts/prompts-hub-for-web --version "$version" --destination /tmp/pulled-chart
+          cmp "/tmp/prompts-hub-for-web-$version.tgz" "/tmp/pulled-chart/prompts-hub-for-web-$version.tgz"
+          # shellcheck disable=SC2016
+          printf 'Image: `%s@%s`\n\nChart: `%s` version `%s`\n\nSee docs/self-hosting.md for upgrade and recovery guidance.\n' "$runtime" "$runtime_digest" "$chart" "$version" > /tmp/release-notes.md
+          if [[ "$version" == *-* ]]; then prerelease=--prerelease; else prerelease=; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file /tmp/release-notes.md $prerelease

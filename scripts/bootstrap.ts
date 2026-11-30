@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import pg from "pg";
+import { getPool } from "../src/lib/db";
 const {
   DATABASE_URL,
   BETTER_AUTH_SECRET,
@@ -19,7 +19,7 @@ if (
   );
 if (HUB_ADMIN_PASSWORD.length < 12)
   throw new Error("Password must be at least 12 characters");
-const pool = new pg.Pool({ connectionString: DATABASE_URL });
+const pool = getPool();
 try {
   const { rows } = await pool.query(
     'SELECT count(*)::int AS count FROM "user"',

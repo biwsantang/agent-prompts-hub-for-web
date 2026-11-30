@@ -3,7 +3,7 @@ import { deploymentMode } from "../src/lib/config";
 
 describe("deployment mode", () => {
   it("allows explicitly configured modes", () => {
-    expect(deploymentMode("public")).toBe("public");
+    expect(() => deploymentMode("public")).toThrow();
     expect(deploymentMode("private")).toBe("private");
   });
   it("fails closed on invalid configuration", () => {

@@ -74,13 +74,7 @@ export function Upload() {
           placeholder="Repository URL or source description"
         />
       </label>
-      <label>
-        Visibility
-        <select name="visibility" defaultValue="private">
-          <option value="private">Private</option>
-          <option value="public">Public</option>
-        </select>
-      </label>
+      <input type="hidden" name="visibility" value="private" />
       <button type="submit" disabled={busy}>
         {busy ? "Validating…" : "Save package"}
       </button>

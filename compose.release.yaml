@@ -1,0 +1,8 @@
+# Use after compose.yaml to pull release images instead of building locally.
+services:
+  migrate:
+    build: !reset null
+    image: ${HUB_IMAGE:-ghcr.io/biwsantang/prompts-hub-for-web:0.1.0}
+  app:
+    build: !reset null
+    image: ${HUB_IMAGE:-ghcr.io/biwsantang/prompts-hub-for-web:0.1.0}

@@ -1,0 +1,82 @@
+{{- if and .Values.search.enabled (eq .Values.search.provider "lancedb") (not (hasPrefix (printf "%s/" (trimSuffix "/" .Values.storage.volume.mountPath)) .Values.search.lancePath)) }}
+{{- fail "search.lancePath must be inside the mounted volume" }}
+{{- end }}
+{{- if and .Values.search.enabled (not .Values.search.embedding.apiKeySecret.name) (not .Values.features.assistant.apiKeySecret.name) }}
+{{- fail "search requires an embedding API key secret" }}
+{{- end }}
+{{- if and .Values.search.enabled (eq .Values.search.provider "lancedb") (ne .Values.storage.backend "volume") }}
+{{- fail "LanceDB search requires a shared volume; use volume storage" }}
+{{- end }}
+{{- if and (eq .Values.database.auth "aws-iam") .Values.migration.enabled .Values.serviceAccount.create }}
+{{- fail "IAM migrations require a pre-existing service account; set serviceAccount.create=false and serviceAccount.name" }}
+{{- end }}
+{{- if and (not .Values.serviceAccount.create) (not .Values.serviceAccount.name) }}
+{{- fail "serviceAccount.name is required when serviceAccount.create is false" }}
+{{- end }}
+{{- if and (not .Values.image.tag) (not .Values.image.digest) }}
+{{- fail "image.tag or image.digest is required" }}
+{{- end }}
+{{- if and (eq .Values.storage.backend "volume") (gt (int .Values.replicaCount) 1) }}
+{{- fail "volume storage supports one replica only" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hub.name" . }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if eq .Values.storage.backend "volume" }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ include "hub.name" . }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ include "hub.name" . }}}
+    spec:
+      serviceAccountName: {{ include "hub.serviceAccount" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: hub
+          image: {{ include "hub.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{name: http, containerPort: 3000}]
+          env:
+            {{- include "hub.env" . | nindent 12 }}
+          securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
+          readinessProbe: {httpGet: {path: /api/health/ready, port: http}, initialDelaySeconds: 3, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /api/health/live, port: http}, initialDelaySeconds: 15, periodSeconds: 20}
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          {{- if or (eq .Values.storage.backend "volume") (eq .Values.database.auth "aws-iam") }}
+          volumeMounts:
+            {{- if eq .Values.storage.backend "volume" }}
+            - {name: packages, mountPath: {{ .Values.storage.volume.mountPath | quote }}}
+            {{- end }}
+            {{- if eq .Values.database.auth "aws-iam" }}
+            - {name: rds-ca, mountPath: /etc/hub-rds-ca, readOnly: true}
+            {{- end }}
+          {{- end }}
+      {{- if or (eq .Values.storage.backend "volume") (eq .Values.database.auth "aws-iam") }}
+      volumes:
+        {{- if eq .Values.storage.backend "volume" }}
+        - name: packages
+          persistentVolumeClaim: {claimName: {{ default (include "hub.name" .) .Values.storage.volume.existingClaim | quote }}}
+        {{- end }}
+        {{- if eq .Values.database.auth "aws-iam" }}
+        - name: rds-ca
+          secret: {secretName: {{ required "database.caSecret.name is required" .Values.database.caSecret.name | quote }}, items: [{key: {{ .Values.database.caSecret.key | quote }}, path: ca.pem}]}
+        {{- end }}
+          {{- end }}

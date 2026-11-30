@@ -63,7 +63,7 @@ export function validate(directory) {
     } catch (error) { add('support-directory', `cannot inspect supporting directory ${dir}: ${error.message}`); }
   }
   for (const name of ['examples', 'assets', 'evals']) {
-    const dir = path.join(supportRoot, name);
+    const dir = path.join(/* turbopackIgnore: true */ supportRoot, name);
     try { fs.lstatSync(dir); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     checkSupportingDirectory(dir);
   }

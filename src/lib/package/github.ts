@@ -1,5 +1,7 @@
+import { getGithubToken } from "../github-credential";
 import { createHash } from "node:crypto";
 import { MAX_PACKAGE_BYTES, type PackageFile, checkFiles } from "./validate";
+import { readBoundedStream } from "../bounded-stream";
 const api = "https://api.github.com";
 type TreeEntry = {
   path: string;
@@ -8,8 +10,7 @@ type TreeEntry = {
   sha: string;
   size?: number;
 };
-async function github(path: string) {
-  const token = process.env.HUB_GITHUB_TOKEN;
+async function github(path: string, token: string | undefined) {
   const response = await fetch(`${api}${path}`, {
     headers: {
       accept: "application/vnd.github+json",
@@ -24,21 +25,13 @@ async function github(path: string) {
   const length = Number(response.headers.get("content-length"));
   if (Number.isFinite(length) && length > 8 * 1024 * 1024)
     throw new Error("GitHub response is too large");
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Empty GitHub response");
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > 8 * 1024 * 1024) {
-      await reader.cancel();
-      throw new Error("GitHub response is too large");
-    }
-    chunks.push(value);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (!response.body) throw new Error("Empty GitHub response");
+  const body = await readBoundedStream(
+    response.body,
+    8 * 1024 * 1024,
+    "GitHub response is too large",
+  );
+  return JSON.parse(body.toString("utf8"));
 }
 export async function fetchGithubPackage(
   owner: string,
@@ -71,8 +64,10 @@ export async function fetchGithubPackage(
   )
     throw new Error("Invalid package path");
   const name = parts.at(-1) ?? "";
+  const token = await getGithubToken();
   const tree = await github(
     `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${commit}?recursive=1`,
+    token,
   );
   if (
     !tree ||
@@ -111,6 +106,7 @@ export async function fetchGithubPackage(
   for (const entry of entries) {
     const blob = await github(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${entry.sha}`,
+      token,
     );
     if (blob.encoding !== "base64" || typeof blob.content !== "string")
       throw new Error("Unsupported GitHub blob encoding");

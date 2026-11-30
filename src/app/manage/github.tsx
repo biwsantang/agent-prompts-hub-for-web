@@ -1,4 +1,5 @@
 "use client";
+import { GithubToken } from "./github-token";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 export function GithubImport() {
@@ -32,8 +33,9 @@ export function GithubImport() {
       <h2>Import from GitHub</h2>
       <p>
         Specify a repository, a full commit SHA and the folder containing
-        PROMPT.md. A server-side token can grant access to private repositories.
+        PROMPT.md. Add a token below for private repositories.
       </p>
+      <GithubToken />
       <form className="login-form" onSubmit={submit}>
         <label>
           Owner
@@ -51,13 +53,7 @@ export function GithubImport() {
           Package folder
           <input name="path" required placeholder="prompts/example" />
         </label>
-        <label>
-          Visibility
-          <select name="visibility" defaultValue="private">
-            <option value="private">Private</option>
-            <option value="public">Public</option>
-          </select>
-        </label>
+        <input type="hidden" name="visibility" value="private" />
         <button type="submit" disabled={busy}>
           {busy ? "Importing…" : "Import repository package"}
         </button>

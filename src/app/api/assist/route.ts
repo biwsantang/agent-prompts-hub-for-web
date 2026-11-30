@@ -3,6 +3,7 @@ import { convertToModelMessages, streamText, validateUIMessages } from "ai";
 import { getAuth } from "@/lib/auth";
 import { limitedBody } from "@/lib/request";
 import { getPool } from "@/lib/db";
+import { getSettings } from "@/lib/settings";
 
 export async function POST(request: Request) {
   const configuredOrigin = process.env.BETTER_AUTH_URL;
@@ -15,7 +16,12 @@ export async function POST(request: Request) {
     return new Response("JSON required", { status: 415 });
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) return new Response("Sign in required", { status: 401 });
-  if (!process.env.OPENAI_API_KEY || !process.env.HUB_AI_MODEL)
+  const settings = await getSettings();
+  if (
+    !settings.assistantEnabled.value ||
+    !process.env.OPENAI_API_KEY ||
+    !settings.assistantModel.value
+  )
     return new Response("Assistant is not configured", { status: 503 });
   await getPool().query(
     "DELETE FROM assistant_usage WHERE user_id=$1 AND minute < now() - interval '1 day'",
@@ -52,7 +58,7 @@ export async function POST(request: Request) {
     )
       return new Response("Only text is supported", { status: 400 });
     const result = streamText({
-      model: openai(process.env.HUB_AI_MODEL),
+      model: openai(settings.assistantModel.value),
       system:
         "Help the user improve an agent prompt. Be concise. Do not claim to have accessed their catalog.",
       messages: await convertToModelMessages(messages),

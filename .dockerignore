@@ -4,3 +4,7 @@
 .env*
 coverage
 pilots
+
+**/*.tsbuildinfo
+
+src/app/.well-known/workflow

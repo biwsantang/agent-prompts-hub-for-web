@@ -5,3 +5,6 @@ node_modules/
 coverage/
 *.tsbuildinfo
 .DS_Store
+/.swc
+
+/src/app/.well-known/workflow/

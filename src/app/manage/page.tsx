@@ -3,10 +3,14 @@ import { redirect } from "next/navigation";
 import { getAuth } from "@/lib/auth";
 import { Upload } from "./upload";
 import { GithubImport } from "./github";
+import { Tokens } from "./tokens";
 import { Remove } from "./remove";
 import { Logout } from "./logout";
 import { getPool } from "@/lib/db";
 import { Restore } from "./restore";
+import { getSettings } from "@/lib/settings";
+import { SettingsPanel } from "./settings";
+import { SearchStatus } from "./search-status";
 export const dynamic = "force-dynamic";
 export default async function Manage() {
   if (!(await getAuth().api.getSession({ headers: await headers() })))
@@ -32,6 +36,9 @@ export default async function Manage() {
         </p>
         <Upload />
         <GithubImport />
+        <Tokens />
+        <SettingsPanel initial={await getSettings()} />
+        <SearchStatus />
         <h2>Saved packages</h2>
         <ul>
           {prompts.map((prompt) => (

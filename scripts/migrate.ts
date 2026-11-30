@@ -1,8 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
-import pg from "pg";
+import { getPool } from "../src/lib/db";
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is required");
-const pool = new pg.Pool({ connectionString: url });
+const pool = getPool();
 const client = await pool.connect();
 try {
   await client.query("BEGIN");

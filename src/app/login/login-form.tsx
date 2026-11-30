@@ -1,8 +1,9 @@
 "use client";
 import { Button } from "@ui-sdk/react/button";
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { createAuthClient } from "better-auth/react";
 import { useState } from "react";
-const client = createAuthClient();
+const client = createAuthClient({ plugins: [oauthProviderClient()] });
 export function LoginForm() {
   const [error, setError] = useState("");
   async function submit(form: FormData) {
@@ -12,7 +13,8 @@ export function LoginForm() {
       password: String(form.get("password")),
     });
     if (result.error) setError("Could not sign in. Check your credentials.");
-    else window.location.assign("/");
+    else if (!new URLSearchParams(window.location.search).has("sig"))
+      window.location.assign("/");
   }
   return (
     <form action={submit} className="login-form">

@@ -1,0 +1,15 @@
+{{- if and (eq .Values.storage.backend "volume") (not .Values.storage.volume.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "hub.name" . }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ .Values.storage.volume.accessMode | quote }}]
+  {{- if ne .Values.storage.volume.storageClassName nil }}
+  storageClassName: {{ .Values.storage.volume.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests: {storage: {{ .Values.storage.volume.size | quote }}}
+{{- end }}

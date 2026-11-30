@@ -1,0 +1,81 @@
+replicaCount: 1
+image:
+  repository: ghcr.io/biwsantang/prompts-hub-for-web
+  tag: "0.1.0"
+  digest: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+migration:
+  enabled: true
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  resources: {}
+app:
+  publicUrl: "http://localhost:3000"
+  maxPackageBytes: 5242880
+  maxTokenTtlSeconds: 31536000
+  secrets:
+    databaseUrl: {name: hub-secrets, key: database-url}
+    authSecret: {name: hub-secrets, key: auth-secret}
+database:
+  auth: password
+  awsRegion: ""
+  caSecret: {name: "", key: ca.pem}
+storage:
+  backend: volume
+  volume:
+    existingClaim: ""
+    size: 5Gi
+    storageClassName: null
+    accessMode: ReadWriteOnce
+    mountPath: /data
+  s3:
+    bucket: ""
+    region: us-east-1
+    endpoint: ""
+    forcePathStyle: false
+    credentialsSecret:
+      name: ""
+      accessKeyIdKey: access-key-id
+      secretAccessKeyKey: secret-access-key
+      sessionTokenKey: ""
+features:
+  assistant:
+    enabled: false
+    model: ""
+    apiKeySecret: {name: "", key: api-key}
+  githubImport:
+    enabled: null
+search:
+  enabled: false
+  provider: pgvector
+  embedding:
+    model: ""
+    dimensions: 1536
+    baseUrl: ""
+    apiKeySecret: {name: "", key: api-key}
+  lancePath: /data/search-index
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+service:
+  type: ClusterIP
+  port: 3000
+  annotations: {}
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tls: {enabled: false, existingSecret: ""}
+resources: {}
+podSecurityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+extraEnv: []

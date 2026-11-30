@@ -16,8 +16,8 @@ services:
   migrate:
     build:
       context: .
-      target: build
-    command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/migrate.ts"]
+      target: runtime
+    command: ["migrate"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set a PostgreSQL connection URL}
     depends_on:
@@ -29,15 +29,30 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    volumes:
+      - package-data:/data
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     environment:
-      HUB_MODE: ${HUB_MODE:?Set HUB_MODE to public or private}
-      DATABASE_URL: ${DATABASE_URL:?Set a PostgreSQL connection URL}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set the externally reachable origin}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set a random secret}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      HUB_AI_MODEL: ${HUB_AI_MODEL:-}
-      HUB_GITHUB_TOKEN: ${HUB_GITHUB_TOKEN:-}
+      - HUB_MODE=private
+      - HUB_STORAGE=${HUB_STORAGE:-volume}
+      - HUB_STORAGE_ROOT=/data
+      - HUB_S3_BUCKET=${HUB_S3_BUCKET:-}
+      - HUB_S3_REGION=${HUB_S3_REGION:-us-east-1}
+      - HUB_S3_ENDPOINT=${HUB_S3_ENDPOINT:-}
+      - HUB_S3_FORCE_PATH_STYLE=${HUB_S3_FORCE_PATH_STYLE:-false}
+      - AWS_ACCESS_KEY_ID
+      - AWS_SECRET_ACCESS_KEY
+      - AWS_SESSION_TOKEN
+      - DATABASE_URL=${DATABASE_URL:?Set a PostgreSQL connection URL}
+      - BETTER_AUTH_URL=${BETTER_AUTH_URL:?Set the externally reachable origin}
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?Set a random secret}
+      - OPENAI_API_KEY
+      - HUB_AI_MODEL
+      - HUB_MAX_PACKAGE_BYTES
+      - HUB_MAX_TOKEN_TTL_SECONDS
+      - HUB_ASSISTANT_ENABLED
+      - HUB_GITHUB_IMPORT_ENABLED
 volumes:
+  package-data:
   postgres-data:

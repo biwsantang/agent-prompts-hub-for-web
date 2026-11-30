@@ -3,10 +3,10 @@ import path from "node:path";
 import { getPool } from "../src/lib/db";
 import { savePackage } from "../src/lib/package/store";
 import type { PackageFile } from "../src/lib/package/validate";
-const [input, source, visibility] = process.argv.slice(2);
-if (!input || !source || (visibility !== "public" && visibility !== "private"))
+const [input, source, visibility = "private", ...extra] = process.argv.slice(2);
+if (!input || !source || visibility !== "private" || extra.length)
   throw new Error(
-    "Usage: pnpm exec tsx scripts/import-prompt.ts <package-directory> <source> <public|private>",
+    "Usage: pnpm exec tsx scripts/import-prompt.ts <package-directory> <source> [private]",
   );
 const directory = path.resolve(input);
 const files: PackageFile[] = [];

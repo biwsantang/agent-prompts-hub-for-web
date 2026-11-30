@@ -15,7 +15,7 @@ response = await fetch(`${base}/api/mcp`, {
   headers: { "content-type": "application/json" },
   body: "{}",
 });
-assert.equal(response.status, 403);
+assert.equal(response.status, 401);
 response = await fetch(`${base}/api/auth/sign-in/email`, {
   method: "POST",
   headers: { origin: base, "content-type": "application/json" },

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchGithubPackage } from "../src/lib/package/github";
+const credential = vi.hoisted(() => vi.fn(async () => "ghp_stored_test"));
+vi.mock("../src/lib/github-credential", () => ({ getGithubToken: credential }));
 const commit = "a".repeat(40);
 const content = Buffer.from(
   "---\nname: sample\ndescription: Example.\n---\n\n# Task\n\nDo work.\n",
@@ -13,7 +15,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("GitHub import", () => {
   it("uses only GitHub and verifies immutable blob contents", async () => {
     const fetchMock = vi.fn(
-      async (input: RequestInfo | URL) =>
+      async (input: RequestInfo | URL, _init?: RequestInit) =>
         new Response(
           JSON.stringify(
             String(input).includes("/git/trees/")
@@ -40,6 +42,13 @@ describe("GitHub import", () => {
       "packages/sample",
     );
     expect(result.name).toBe("sample");
+    expect(
+      fetchMock.mock.calls.every(
+        ([, init]) =>
+          (init?.headers as Record<string, string> | undefined)
+            ?.authorization === "Bearer ghp_stored_test",
+      ),
+    ).toBe(true);
     expect(result.files[0].content).toEqual(content);
     expect(
       fetchMock.mock.calls.every(([url]) =>
